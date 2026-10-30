@@ -816,25 +816,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {user.avatar_url ? (
                       <img
                         src={
-                          user.avatar_url.startsWith('http')
+                          user.avatar_url.startsWith('http') || user.avatar_url.startsWith('data:')
                             ? user.avatar_url
                             : `${serverUrl}${user.avatar_url}`
                         }
                         alt={sanitizeName(user.display_name)}
-                        className="h-10 w-10 rounded-full object-cover border border-slate-700"
+                        className="h-10 w-10 rounded-full object-cover border border-slate-700/60"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none'
+                          const fallback = e.currentTarget.parentElement?.querySelector('.chat-avatar-fallback') as HTMLElement
+                          if (fallback) fallback.style.display = 'flex'
+                        }}
                       />
-                    ) : (
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800 text-xs font-bold text-slate-300 border border-slate-700">
-                        {user.display_name
-                          ? user.display_name
-                              .split(' ')
-                              .map((n) => n[0])
-                              .slice(0, 2)
-                              .join('')
-                              .toUpperCase()
-                          : 'U'}
-                      </div>
-                    )}
+                    ) : null}
+                    <div
+                      className={`chat-avatar-fallback h-10 w-10 items-center justify-center rounded-full text-xs font-bold border border-slate-700/60 ${
+                        user.avatar_url ? 'hidden' : 'flex'
+                      } ${
+                        isActive ? 'bg-blue-700 text-white' : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {user.display_name
+                        ? user.display_name
+                            .split(' ')
+                            .map((n) => n[0])
+                            .slice(0, 2)
+                            .join('')
+                            .toUpperCase()
+                        : 'U'}
+                    </div>
                     <span
                       className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-slate-900 ${
                         presenceColors[user.presence]
