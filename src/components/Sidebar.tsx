@@ -8,6 +8,9 @@ import {
   Megaphone,
   ChevronsUpDown,
   ChevronsDownUp,
+  MessageSquare,
+  Pin,
+  PinOff,
 } from 'lucide-react'
 import type { User, Sector, PresenceStatus } from '../types'
 import { apiService, sanitizeName, formatMessageTime, formatMessageSnippet } from '../services/apiService'
@@ -349,6 +352,47 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [collapsedSectors, setCollapsedSectors] = useState<Record<string, boolean>>({})
   const hasInitializedCollapseRef = useRef(false)
 
+  // Modo de visualización: 'sectors' (por sectores/organigrama) o 'chats' (conversaciones estilo WhatsApp)
+  const [viewMode, setViewMode] = useState<'sectors' | 'chats'>(() => {
+    try {
+      return (localStorage.getItem('mensajero_sidebar_view') as 'sectors' | 'chats') || 'sectors'
+    } catch {
+      return 'sectors'
+    }
+  })
+
+  // Lista de IDs de usuarios con conversaciones fijadas arriba
+  const [pinnedUserIds, setPinnedUserIds] = useState<number[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('mensajero_pinned_chats') || '[]')
+    } catch {
+      return []
+    }
+  })
+
+  const togglePinUser = (userId: number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation()
+    setPinnedUserIds((prev) => {
+      const isPinned = prev.includes(userId)
+      const next = isPinned ? prev.filter((id) => id !== userId) : [userId, ...prev]
+      try {
+        localStorage.setItem('mensajero_pinned_chats', JSON.stringify(next))
+      } catch (err) {
+        console.error('Error saving pinned chats:', err)
+      }
+      return next
+    })
+  }
+
+  const handleSetViewMode = (mode: 'sectors' | 'chats') => {
+    setViewMode(mode)
+    try {
+      localStorage.setItem('mensajero_sidebar_view', mode)
+    } catch (err) {
+      console.error('Error saving view mode:', err)
+    }
+  }
+
   // Por defecto al iniciar sesión: sólo el sector principal (raíz) queda desplegado,
   // y todos sus subsectores quedan comprimidos.
   useEffect(() => {
@@ -537,41 +581,129 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return rootNodes
   }, [users, sectors, searchQuery, currentUserId])
 
+  // Lista ordenada para la vista "Conversaciones" (Estilo WhatsApp)
+  const chatList = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim()
+    const validUsers = users.filter((u) => {
+      if (u.id === currentUserId) return false
+      const uname = (u.username || '').toLowerCase().trim()
+      const dname = (u.display_name || '').toLowerCase().trim()
+      if (uname === 'admin' || dname.includes('administrador del sistema') || dname.includes('administrador sistema')) {
+        return false
+      }
+      if (!q) return true
+      return (
+        u.display_name.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        (u.sector_name && u.sector_name.toLowerCase().includes(q)) ||
+        (u.sector_full_path && u.sector_full_path.toLowerCase().includes(q))
+      )
+    })
+
+    return [...validUsers].sort((a, b) => {
+      // 1. Fijados arriba (Pinned chats)
+      const aPinned = pinnedUserIds.includes(a.id)
+      const bPinned = pinnedUserIds.includes(b.id)
+      if (aPinned !== bPinned) return aPinned ? -1 : 1
+
+      // Si ambos están fijados, respetar el orden del array de fijados
+      if (aPinned && bPinned) {
+        return pinnedUserIds.indexOf(a.id) - pinnedUserIds.indexOf(b.id)
+      }
+
+      // 2. Mensajes sin leer tienen prioridad alta
+      const aUnread = (a.unreadCount && a.unreadCount > 0) ? 1 : 0
+      const bUnread = (b.unreadCount && b.unreadCount > 0) ? 1 : 0
+      if (aUnread !== bUnread) return bUnread - aUnread
+
+      // 3. Fecha/hora del último mensaje (más reciente primero)
+      const aTime = a.lastMessageTime ? new Date(a.lastMessageTime).getTime() : 0
+      const bTime = b.lastMessageTime ? new Date(b.lastMessageTime).getTime() : 0
+      if (aTime !== bTime) return bTime - aTime
+
+      // 4. Conectados primero
+      const presenceOrder: Record<PresenceStatus, number> = {
+        online: 0,
+        away: 1,
+        dnd: 2,
+        offline: 3,
+      }
+      if (presenceOrder[a.presence] !== presenceOrder[b.presence]) {
+        return presenceOrder[a.presence] - presenceOrder[b.presence]
+      }
+
+      // 5. Nombre alfabético
+      return a.display_name.localeCompare(b.display_name)
+    })
+  }, [users, searchQuery, currentUserId, pinnedUserIds])
+
   const otherUsers = users.filter((u) => u.id !== currentUserId)
   const totalUsers = otherUsers.length
   const onlineUsers = otherUsers.filter((u) => u.presence !== 'offline').length
 
   return (
     <aside className="flex h-full w-full shrink-0 flex-col border-r border-slate-800 bg-slate-900/95 overflow-hidden">
-      {/* Search Header */}
-      <div className="shrink-0 p-3.5 sm:p-4 border-b border-slate-800">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2 text-slate-200 font-bold text-sm sm:text-base">
-            <FolderKanban className="h-4.5 w-4.5 text-blue-400" />
-            <span>Sectores y Estructura</span>
+      {/* Header with View Selector & Stats */}
+      <div className="shrink-0 p-3 sm:p-3.5 border-b border-slate-800 space-y-2.5">
+        <div className="flex items-center justify-between">
+          {/* Tab Selector: Sectores vs Conversaciones */}
+          <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 shadow-inner">
+            <button
+              type="button"
+              onClick={() => handleSetViewMode('sectors')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'sectors'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+              title="Ver por estructura de sectores y subsectores"
+            >
+              <FolderKanban className="h-3.5 w-3.5" />
+              <span>Sectores</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetViewMode('chats')}
+              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'chats'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+              title="Ver como lista de conversaciones estilo WhatsApp (recientes primero)"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              <span>Chats</span>
+            </button>
           </div>
+
           <div className="flex items-center gap-1.5">
-            <span className="text-xs font-semibold text-slate-300 bg-slate-800/90 border border-slate-700/60 px-2 py-0.5 rounded-full">
+            <span
+              title="Usuarios conectados / Total de usuarios"
+              className="text-xs font-semibold text-slate-300 bg-slate-800/90 border border-slate-700/60 px-2 py-0.5 rounded-full"
+            >
               {onlineUsers}/{totalUsers}
             </span>
-            <div className="flex items-center bg-slate-800/80 border border-slate-700/60 rounded-lg p-0.5 shadow-sm">
-              <button
-                type="button"
-                onClick={expandAll}
-                title="Desplegar todos los sectores"
-                className="p-1 rounded-md text-slate-400 hover:text-blue-400 hover:bg-slate-700/60 transition cursor-pointer"
-              >
-                <ChevronsUpDown className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={collapseAll}
-                title="Comprimir todos los sectores"
-                className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-700/60 transition cursor-pointer"
-              >
-                <ChevronsDownUp className="h-3.5 w-3.5" />
-              </button>
-            </div>
+
+            {viewMode === 'sectors' && (
+              <div className="flex items-center bg-slate-800/80 border border-slate-700/60 rounded-lg p-0.5 shadow-sm">
+                <button
+                  type="button"
+                  onClick={expandAll}
+                  title="Desplegar todos los sectores"
+                  className="p-1 rounded-md text-slate-400 hover:text-blue-400 hover:bg-slate-700/60 transition cursor-pointer"
+                >
+                  <ChevronsUpDown className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={collapseAll}
+                  title="Comprimir todos los sectores"
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-700/60 transition cursor-pointer"
+                >
+                  <ChevronsDownUp className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -581,8 +713,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar por usuario o sector..."
-            className="w-full rounded-xl border border-slate-800 bg-slate-950/70 py-2 pr-4 pl-9 text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+            placeholder={viewMode === 'sectors' ? 'Buscar por usuario o sector...' : 'Buscar conversación o contacto...'}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950/70 py-1.5 pr-4 pl-9 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
           />
         </div>
       </div>
@@ -635,26 +767,173 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      {/* Sectors and User List (Tree) */}
+      {/* Main Content: Sectors Tree OR WhatsApp-style Chats List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
-        {sectorTree.length === 0 ? (
-          <div className="p-8 text-center text-xs text-slate-500">
-            {totalUsers === 0 ? 'Cargando usuarios...' : 'No se encontraron coincidencias.'}
-          </div>
+        {viewMode === 'sectors' ? (
+          sectorTree.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">
+              {totalUsers === 0 ? 'Cargando usuarios...' : 'No se encontraron coincidencias.'}
+            </div>
+          ) : (
+            sectorTree.map((rootNode) => (
+              <SectorTreeItem
+                key={rootNode.sectorId || 'unassigned'}
+                node={rootNode}
+                activeUser={activeUser}
+                onSelectUser={onSelectUser}
+                collapsedSectors={collapsedSectors}
+                toggleSector={toggleSector}
+                toggleBranch={toggleBranch}
+                searchQuery={searchQuery}
+                level={0}
+              />
+            ))
+          )
         ) : (
-          sectorTree.map((rootNode) => (
-            <SectorTreeItem
-              key={rootNode.sectorId || 'unassigned'}
-              node={rootNode}
-              activeUser={activeUser}
-              onSelectUser={onSelectUser}
-              collapsedSectors={collapsedSectors}
-              toggleSector={toggleSector}
-              toggleBranch={toggleBranch}
-              searchQuery={searchQuery}
-              level={0}
-            />
-          ))
+          /* VISTA DE CONVERSACIONES (CHATS ESTILO WHATSAPP) */
+          chatList.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">
+              {totalUsers === 0 ? 'Cargando conversaciones...' : 'No se encontraron coincidencias.'}
+            </div>
+          ) : (
+            chatList.map((user) => {
+              const isActive = activeUser?.id === user.id
+              const isPinned = pinnedUserIds.includes(user.id)
+              const serverUrl = apiService.getServerUrl()
+
+              return (
+                <div
+                  key={user.id}
+                  onClick={() => onSelectUser(user)}
+                  className={`group relative flex w-full items-center gap-3 rounded-xl p-2.5 text-left transition cursor-pointer select-none ${
+                    isActive
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
+                      : 'hover:bg-slate-800/60 text-slate-300'
+                  }`}
+                >
+                  {/* Avatar con presencia */}
+                  <div className="relative shrink-0">
+                    {user.avatar_url ? (
+                      <img
+                        src={
+                          user.avatar_url.startsWith('http')
+                            ? user.avatar_url
+                            : `${serverUrl}${user.avatar_url}`
+                        }
+                        alt={sanitizeName(user.display_name)}
+                        className="h-10 w-10 rounded-full object-cover border border-slate-700"
+                      />
+                    ) : (
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-800 text-xs font-bold text-slate-300 border border-slate-700">
+                        {user.display_name
+                          ? user.display_name
+                              .split(' ')
+                              .map((n) => n[0])
+                              .slice(0, 2)
+                              .join('')
+                              .toUpperCase()
+                          : 'U'}
+                      </div>
+                    )}
+                    <span
+                      className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-slate-900 ${
+                        presenceColors[user.presence]
+                      }`}
+                    />
+                  </div>
+
+                  {/* Info: Nombre, Sector y Último Mensaje */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-1 mb-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`font-semibold text-sm truncate ${
+                            isActive ? 'text-white' : 'text-slate-200'
+                          }`}
+                        >
+                          {sanitizeName(user.display_name)}
+                        </span>
+                        {user.is_leader && (
+                          <span title="Encargado del Sector">
+                            <Star className="h-3 w-3 fill-amber-400 text-amber-400 shrink-0" />
+                          </span>
+                        )}
+                        {isPinned && (
+                          <span title="Conversación fijada">
+                            <Pin className="h-3 w-3 fill-blue-400 text-blue-400 shrink-0 rotate-45" />
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Hora del último mensaje */}
+                      {user.lastMessageTime && (
+                        <span
+                          className={`text-[10px] shrink-0 font-medium ${
+                            user.unreadCount && user.unreadCount > 0 && !isActive
+                              ? 'text-blue-300 font-bold'
+                              : isActive
+                              ? 'text-blue-200'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {formatMessageTime(user.lastMessageTime)}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Sector */}
+                    {user.sector_short_path && (
+                      <p
+                        className={`truncate text-[10px] font-medium leading-tight mb-0.5 ${
+                          isActive ? 'text-blue-200' : 'text-slate-400'
+                        }`}
+                      >
+                        {user.sector_short_path}
+                      </p>
+                    )}
+
+                    {/* Vista previa del último mensaje */}
+                    <div className="flex items-center justify-between gap-2">
+                      <p
+                        className={`truncate text-xs ${
+                          user.unreadCount && user.unreadCount > 0 && !isActive
+                            ? 'text-white font-medium'
+                            : isActive
+                            ? 'text-blue-100'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {formatMessageSnippet(user.lastMessage) || user.statusText || presenceLabels[user.presence]}
+                      </p>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {/* Botón para fijar/desfijar conversación */}
+                        <button
+                          type="button"
+                          onClick={(e) => togglePinUser(user.id, e)}
+                          title={isPinned ? 'Desfijar chat' : 'Fijar chat arriba'}
+                          className={`p-1 rounded-md transition cursor-pointer ${
+                            isPinned
+                              ? 'text-blue-400 hover:text-blue-300 hover:bg-slate-800'
+                              : 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-white hover:bg-slate-800'
+                          }`}
+                        >
+                          {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                        </button>
+
+                        {/* Badge de mensajes no leídos */}
+                        {user.unreadCount && user.unreadCount > 0 && !isActive ? (
+                          <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-blue-500 text-[10px] font-bold text-white shadow-md shadow-blue-500/30 animate-pulse">
+                            {user.unreadCount > 99 ? '99+' : user.unreadCount}
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )
+            })
+          )
         )}
       </div>
     </aside>

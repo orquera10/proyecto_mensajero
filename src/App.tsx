@@ -548,12 +548,8 @@ export const App: React.FC = () => {
           const senderName = sender ? sender.display_name : 'Nuevo Mensaje'
           const bodyText = formatMessageSnippet(message.content, message.message_type)
 
+          // Mostrar alerta y sonido sin cambiar de conversación automáticamente ni robar foco
           notificationService.notifyIncomingMessage(senderName, bodyText, true, Number(message.sender_id))
-
-          // Si no hay ninguna conversación activa en pantalla, seleccionar y enfocar automáticamente al remitente
-          if (!activeUserRef.current && !isBroadcastActiveRef.current && sender) {
-            handleSelectUser(sender)
-          }
         }
       },
 

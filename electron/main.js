@@ -165,10 +165,9 @@ ipcMain.handle('notification:show', (_event, { title, body, senderId }) => {
     notification.show()
   }
 
-  // 2. Traer la aplicación a primer plano y hacer parpadear la barra de tareas
-  bringToFront()
-  if (senderId && win) {
-    win.webContents.send('app:open-chat', senderId)
+  // 2. Hacer parpadear el icono en la barra de tareas de Windows para avisar al usuario de forma no intrusiva
+  if (win && !win.isFocused()) {
+    win.flashFrame(true)
   }
 })
 
