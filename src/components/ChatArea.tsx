@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 import type { User, Message, PresenceStatus } from '../types'
 import { apiService, sanitizeName, formatMessageTime } from '../services/apiService'
-import { formatSectorName } from '../utils/formatters'
+import { formatSectorName, formatChatDateDivider, getMessageDateKey } from '../utils/formatters'
 import { EmojiPicker } from './EmojiPicker'
 import { MediaViewerModal } from './MediaViewerModal'
 
@@ -204,6 +204,11 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
   // Botón flotante para bajar al final del chat (estilo WhatsApp)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
   const [unreadBelowCount, setUnreadBelowCount] = useState(0)
+
+  // Indicador de fecha flotante al hacer scroll (estilo WhatsApp)
+  const [floatingDate, setFloatingDate] = useState<string>('')
+  const [showFloatingDate, setShowFloatingDate] = useState<boolean>(false)
+  const hideFloatingDateTimerRef = useRef<NodeJS.Timeout | null>(null)
 
   // Resaltado temporal al saltar a un mensaje citado
   const [highlightedMessageId, setHighlightedMessageId] = useState<number | null>(null)
@@ -458,7 +463,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     }
   }
 
-  // Scroll infinito hacia arriba y detector para botón flotante "Bajar al final" (estilo WhatsApp)
+  // Scroll infinito hacia arriba, detector para botón flotante "Bajar al final" e indicador de fecha flotante (estilo WhatsApp)
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const container = e.currentTarget
     const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
@@ -471,6 +476,42 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
     if (container.scrollTop < 60 && hasMore && !isLoadingMore && onLoadMore) {
       prevScrollHeightRef.current = container.scrollHeight
       onLoadMore()
+    }
+
+    // Detectar qué mensaje o fecha está en la parte superior visible para el badge flotante
+    if (messages.length > 0) {
+      const containerRect = container.getBoundingClientRect()
+      const targetY = containerRect.top + 70 // línea de lectura superior
+
+      // Buscar el elemento visible en esa altura
+      let foundDateLabel = ''
+      const msgElements = container.querySelectorAll<HTMLElement>('[data-date-key]')
+      for (let i = 0; i < msgElements.length; i++) {
+        const el = msgElements[i]
+        const rect = el.getBoundingClientRect()
+        if (rect.top <= targetY) {
+          foundDateLabel = el.getAttribute('data-date-label') || ''
+        } else {
+          break
+        }
+      }
+
+      // Si no encontró ninguno por debajo, usar el del primer mensaje visible
+      if (!foundDateLabel && msgElements.length > 0) {
+        foundDateLabel = msgElements[0].getAttribute('data-date-label') || ''
+      }
+
+      if (foundDateLabel) {
+        setFloatingDate(foundDateLabel)
+        setShowFloatingDate(true)
+
+        if (hideFloatingDateTimerRef.current) {
+          clearTimeout(hideFloatingDateTimerRef.current)
+        }
+        hideFloatingDateTimerRef.current = setTimeout(() => {
+          setShowFloatingDate(false)
+        }, 1800)
+      }
     }
   }
 
@@ -996,12 +1037,26 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         )
       })()}
 
-      {/* Messages List */}
-      <div
-        ref={scrollContainerRef}
-        onScroll={handleScroll}
-        className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4"
-      >
+      {/* Messages List Container with Sticky Floating Date Indicator */}
+      <div className="relative flex-1 overflow-hidden flex flex-col">
+        {/* Floating Date Badge (estilo WhatsApp al hacer scroll) */}
+        <div
+          className={`absolute top-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none transition-all duration-300 transform ${
+            showFloatingDate && floatingDate
+              ? 'opacity-100 translate-y-0 scale-100'
+              : 'opacity-0 -translate-y-3 scale-95'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-slate-900/90 text-slate-200 text-[11px] font-semibold tracking-wide border border-slate-700/80 shadow-xl backdrop-blur-md">
+            {floatingDate}
+          </span>
+        </div>
+
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleScroll}
+          className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4"
+        >
         {/* Older messages loader button/indicator */}
         {hasMore && (
           <div className="flex justify-center py-1">
@@ -1049,7 +1104,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             )}
           </div>
         ) : (
-          messages.map((msg) => {
+          messages.map((msg, idx) => {
             const isMine = msg.isMine
             const emojiStyle = getEmojiStyle(msg.content)
             const isPureEmoji = emojiStyle.isOnlyEmoji && !msg.file_url && !isBroadcast
@@ -1062,20 +1117,37 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
             const isDeletable = Boolean(!msg.is_deleted && ((isMine && isWithin15Min) || currentUser?.role === 'admin'))
             const isHighlighted = highlightedMessageId === msg.id
 
+            // Control de separador de fecha entre días
+            const currentDateKey = getMessageDateKey(msg.created_at)
+            const prevMsg = idx > 0 ? messages[idx - 1] : null
+            const prevDateKey = prevMsg ? getMessageDateKey(prevMsg.created_at) : ''
+            const showDateDivider = idx === 0 || (currentDateKey && currentDateKey !== prevDateKey)
+            const dateLabel = formatChatDateDivider(msg.created_at)
+
             return (
-              <div
-                key={msg.id}
-                id={`msg-${msg.id}`}
-                className={`group relative flex items-end gap-1.5 transition-all duration-300 ${isMine ? 'justify-end' : 'justify-start'} ${
-                  isHighlighted
-                    ? 'ring-2 ring-blue-400 rounded-2xl p-1 bg-blue-500/20 shadow-lg shadow-blue-500/20 scale-[1.01]'
-                    : isSearchMatch
-                    ? 'ring-2 ring-amber-400 rounded-2xl p-1 bg-amber-500/10'
-                    : hasSearchMatch
-                    ? 'ring-1 ring-amber-400/40 rounded-2xl'
-                    : ''
-                }`}
-              >
+              <React.Fragment key={msg.id}>
+                {showDateDivider && dateLabel && (
+                  <div className="flex justify-center my-3 select-none">
+                    <span className="px-3.5 py-1 rounded-xl bg-slate-900/90 text-slate-300 text-[11px] font-semibold tracking-wide border border-slate-800 shadow-md backdrop-blur-sm">
+                      {dateLabel}
+                    </span>
+                  </div>
+                )}
+
+                <div
+                  id={`msg-${msg.id}`}
+                  data-date-key={currentDateKey}
+                  data-date-label={dateLabel}
+                  className={`group relative flex items-end gap-1.5 transition-all duration-300 ${isMine ? 'justify-end' : 'justify-start'} ${
+                    isHighlighted
+                      ? 'ring-2 ring-blue-400 rounded-2xl p-1 bg-blue-500/20 shadow-lg shadow-blue-500/20 scale-[1.01]'
+                      : isSearchMatch
+                      ? 'ring-2 ring-amber-400 rounded-2xl p-1 bg-amber-500/10'
+                      : hasSearchMatch
+                      ? 'ring-1 ring-amber-400/40 rounded-2xl'
+                      : ''
+                  }`}
+                >
                 {/* Actions toolbar for sender (left side if mine) */}
                 {isMine && !msg.is_deleted && (
                   <div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-1 transition px-1 pb-1 order-first">
@@ -1528,8 +1600,9 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
                   </div>
                 )}
               </div>
-            )
-          })
+            </React.Fragment>
+          )
+        })
         )}
 
         {/* Typing indicator */}
@@ -1541,24 +1614,25 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
         )}
 
         <div ref={messagesEndRef} />
-      </div>
+        </div>
 
-      {/* Floating Scroll-to-Bottom Button (Estilo WhatsApp) */}
-      {showScrollBottom && (
-        <button
-          type="button"
-          onClick={scrollToBottom}
-          title="Ir al último mensaje"
-          className="absolute right-4 sm:right-6 bottom-20 sm:bottom-24 z-30 flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full bg-slate-800/95 hover:bg-slate-700 text-slate-200 hover:text-white shadow-2xl border border-slate-700/80 backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 animate-in fade-in slide-in-from-bottom-2 cursor-pointer"
-        >
-          <ChevronDown className="h-5 w-5" />
-          {unreadBelowCount > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-blue-500 text-[10px] font-bold text-white shadow-md animate-pulse">
-              {unreadBelowCount > 9 ? '9+' : unreadBelowCount}
-            </span>
-          )}
-        </button>
-      )}
+        {/* Floating Scroll-to-Bottom Button (Estilo WhatsApp) */}
+        {showScrollBottom && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            title="Ir al último mensaje"
+            className="absolute right-4 sm:right-6 bottom-4 sm:bottom-6 z-30 flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full bg-slate-800/95 hover:bg-slate-700 text-slate-200 hover:text-white shadow-2xl border border-slate-700/80 backdrop-blur-md transition-all duration-200 hover:scale-105 active:scale-95 animate-in fade-in slide-in-from-bottom-2 cursor-pointer"
+          >
+            <ChevronDown className="h-5 w-5" />
+            {unreadBelowCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-blue-500 text-[10px] font-bold text-white shadow-md animate-pulse">
+                {unreadBelowCount > 9 ? '9+' : unreadBelowCount}
+              </span>
+            )}
+          </button>
+        )}
+      </div>
 
       {/* Message Input Box or Read-Only Notice */}
       <div className="shrink-0 p-2.5 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-800 bg-slate-900/60 backdrop-blur-md relative">
