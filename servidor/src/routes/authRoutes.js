@@ -81,12 +81,8 @@ function getSectorColor(name) {
 async function resolveOrCreateSector(department, domain) {
   const cleanDept = (department || '').trim()
   if (!cleanDept) {
-    // Si no hay información de departamento/OU de AD, buscar 'Sistemas' o el primer sector
-    const { rows: sysSectors } = await query(
-      `SELECT id FROM sectors WHERE LOWER(name) LIKE '%sistemas%' LIMIT 1`
-    )
-    const { rows: firstSector } = await query(`SELECT id FROM sectors ORDER BY id ASC LIMIT 1`)
-    return { sectorId: sysSectors[0]?.id || firstSector[0]?.id || null, isNew: false }
+    // Si no hay información de departamento/OU de AD, no forzar ningún sector predeterminado
+    return { sectorId: null, isNew: false }
   }
 
   // 0. Si existen sectores compuestos heredados en la base de datos (ej: el creado antes de la actualización), repararlos primero
@@ -280,8 +276,9 @@ authRouter.post('/windows-sso', async (req, res) => {
       let newDisplayName = user.display_name
       let newSectorId = user.sector_id
 
-      // Si el usuario no tenía sector asignado o su sector en AD difiere del guardado:
-      if (targetSectorId && (!user.sector_id || Number(user.sector_id) !== Number(targetSectorId))) {
+      // Respetar SIEMPRE las asignaciones manuales del administrador:
+      // Solo asignar sector automáticamente desde AD si el usuario todavía no tiene ninguno asignado
+      if (!user.sector_id && targetSectorId) {
         newSectorId = targetSectorId
         needsUserUpdate = true
       }
