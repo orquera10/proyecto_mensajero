@@ -37,6 +37,9 @@ export const App: React.FC = () => {
   const [hasMoreBroadcast, setHasMoreBroadcast] = useState<boolean>(false)
   const [isLoadingMoreBroadcast, setIsLoadingMoreBroadcast] = useState<boolean>(false)
   const [broadcastUnreadCount, setBroadcastUnreadCount] = useState<number>(0)
+  const [isSocketConnected, setIsSocketConnected] = useState<boolean>(true)
+  const [showReconnectedBanner, setShowReconnectedBanner] = useState<boolean>(false)
+  const wasDisconnectedRef = useRef<boolean>(false)
 
   const [myPresence, setMyPresence] = useState<PresenceStatus>('online')
   const [typingMap, setTypingMap] = useState<Record<number, NodeJS.Timeout>>({})
@@ -414,6 +417,13 @@ export const App: React.FC = () => {
   useEffect(() => {
     socketService.setHandlers({
       onConnect: () => {
+        setIsSocketConnected(true)
+        if (wasDisconnectedRef.current) {
+          setShowReconnectedBanner(true)
+          setTimeout(() => setShowReconnectedBanner(false), 3500)
+          wasDisconnectedRef.current = false
+        }
+
         // Sync active chat whenever socket connects or reconnects
         if (activeUserRef.current) {
           const activeId = activeUserRef.current.id
@@ -715,6 +725,8 @@ export const App: React.FC = () => {
 
       onDisconnect: () => {
         console.warn('Socket desconectado')
+        setIsSocketConnected(false)
+        wasDisconnectedRef.current = true
       },
 
       onError: (err) => {
@@ -1525,6 +1537,31 @@ export const App: React.FC = () => {
           starredCount={starredMessages.length}
         />
       </div>
+
+      {/* Banner de alerta cuando se pierde la conexión en tiempo real */}
+      {!isSocketConnected && currentUser && (
+        <div className="bg-amber-600/95 text-white text-xs py-1.5 px-4 flex items-center justify-between gap-2 shadow-md backdrop-blur z-50 animate-in fade-in slide-in-from-top-1 border-b border-amber-500/30">
+          <div className="flex items-center gap-2 font-medium">
+            <span className="flex h-2.5 w-2.5 relative">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-200 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-100" />
+            </span>
+            <span>Sin conexión con el servidor. Reconectando automáticamente...</span>
+          </div>
+          <button
+            onClick={() => socketService.reconnectIfDisconnected()}
+            className="bg-amber-800 hover:bg-amber-900 text-white px-2.5 py-0.5 rounded text-[11px] font-semibold transition cursor-pointer shadow-sm active:scale-95"
+          >
+            Reconectar ahora
+          </button>
+        </div>
+      )}
+      {showReconnectedBanner && currentUser && (
+        <div className="bg-emerald-600/95 text-white text-xs py-1.5 px-4 flex items-center gap-2 shadow-md z-50 animate-in fade-in slide-in-from-top-1 border-b border-emerald-500/30">
+          <span className="h-2 w-2 rounded-full bg-emerald-200" />
+          <span className="font-medium">✓ Conexión con el servidor restablecida con éxito</span>
+        </div>
+      )}
 
       {/* Main Container */}
       <div className="flex flex-1 overflow-hidden">

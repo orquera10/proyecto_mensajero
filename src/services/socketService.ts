@@ -29,10 +29,22 @@ export type SocketEventHandlers = {
 class SocketService {
   private socket: Socket | null = null
   private handlers: Partial<SocketEventHandlers> = {}
-  private visibilityListenerAttached: boolean = false
+  private listenersAttached: boolean = false
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null
 
   public setHandlers(handlers: SocketEventHandlers) {
     this.handlers = handlers
+  }
+
+  public isConnected(): boolean {
+    return Boolean(this.socket?.connected)
+  }
+
+  public reconnectIfDisconnected() {
+    if (this.socket && !this.socket.connected) {
+      console.log('🔄 Reconectando socket inmediatamente...')
+      this.socket.connect()
+    }
   }
 
   public connect(serverUrl: string, token: string) {
@@ -44,19 +56,55 @@ class SocketService {
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
-      reconnectionDelayMax: 4000,
-      timeout: 20000,
+      reconnectionDelayMax: 3000,
+      timeout: 15000,
     })
 
-    // Reconexión instantánea en móviles al desbloquear pantalla o volver a la app
-    if (typeof document !== 'undefined' && !this.visibilityListenerAttached) {
-      this.visibilityListenerAttached = true
+    // Reconexión instantánea en móviles, cambios de red y salida de suspensión
+    if (typeof window !== 'undefined' && !this.listenersAttached) {
+      this.listenersAttached = true
+
+      // 1. Cuando la ventana o pestaña vuelve a ser visible
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && this.socket && !this.socket.connected) {
-          console.log('📱 Dispositivo activo: reconectando socket inmediatamente...')
-          this.socket.connect()
+        if (document.visibilityState === 'visible') {
+          this.reconnectIfDisconnected()
         }
       })
+
+      // 2. Cuando el sistema o navegador recupera conexión a internet / red
+      window.addEventListener('online', () => {
+        console.log('🌐 Red online detectada: forzando reconexión...')
+        this.reconnectIfDisconnected()
+      })
+
+      // 3. Cuando la ventana recupera el foco
+      window.addEventListener('focus', () => {
+        this.reconnectIfDisconnected()
+      })
+
+      // 4. En Electron: reanudación de suspensión o desbloqueo de pantalla de Windows
+      if (window.electronIPC?.onSystemResume) {
+        window.electronIPC.onSystemResume(() => {
+          console.log('⚡ Evento Electron: sistema reanudado, reconectando socket...')
+          this.reconnectIfDisconnected()
+        })
+      }
+      if (window.electronIPC?.onSystemUnlock) {
+        window.electronIPC.onSystemUnlock(() => {
+          console.log('⚡ Evento Electron: pantalla desbloqueada, reconectando socket...')
+          this.reconnectIfDisconnected()
+        })
+      }
+    }
+
+    // Watchdog activo: cada 10 segundos comprueba si el socket cayó en estado zombi
+    if (!this.watchdogTimer) {
+      this.watchdogTimer = setInterval(() => {
+        if (this.socket && !this.socket.connected) {
+          console.warn('⚠️ Watchdog: socket desconectado, reintentando conexión...')
+          this.socket.connect()
+        }
+      }, 10000)
     }
 
     this.setupListeners()
@@ -246,6 +294,10 @@ class SocketService {
   }
 
   public disconnect() {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer)
+      this.watchdogTimer = null
+    }
     if (this.socket) {
       this.socket.disconnect()
       this.socket = null

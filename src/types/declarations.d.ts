@@ -11,5 +11,7 @@ interface Window {
     setBadge: (count: number) => Promise<void>
     onLogout: (callback: () => void) => void
     onOpenChat?: (callback: (senderId: number) => void) => void
+    onSystemResume?: (callback: () => void) => void
+    onSystemUnlock?: (callback: () => void) => void
   }
 }

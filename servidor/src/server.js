@@ -30,6 +30,8 @@ const io = new SocketIOServer(server, {
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
   },
   maxHttpBufferSize: 1e8, // 100 MB buffer
+  pingTimeout: 20000,
+  pingInterval: 10000,
 })
 
 app.set('io', io)

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, Notification, Tray } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, Notification, Tray, powerMonitor } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -100,6 +100,7 @@ function createWindow() {
       preload: fs.existsSync(preloadPath) ? preloadPath : undefined,
       nodeIntegration: true,
       contextIsolation: false,
+      backgroundThrottling: false,
     },
   })
 
@@ -254,4 +255,18 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   createTray()
   createWindow()
+
+  // Detectar desbloqueo de Windows o salida de reposo para reconectar instantáneamente
+  try {
+    powerMonitor.on('resume', () => {
+      console.log('⚡ Sistema reanudado de suspensión: notificando al renderer...')
+      win?.webContents.send('app:system-resume')
+    })
+    powerMonitor.on('unlock-screen', () => {
+      console.log('⚡ Pantalla desbloqueada: notificando al renderer...')
+      win?.webContents.send('app:system-unlock')
+    })
+  } catch (err) {
+    console.error('Error al inicializar powerMonitor:', err)
+  }
 })

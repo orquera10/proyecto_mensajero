@@ -12,4 +12,10 @@ window.electronIPC = {
   onOpenChat: (callback) => {
     ipcRenderer.on('app:open-chat', (_event, senderId) => callback(senderId))
   },
+  onSystemResume: (callback) => {
+    ipcRenderer.on('app:system-resume', () => callback())
+  },
+  onSystemUnlock: (callback) => {
+    ipcRenderer.on('app:system-unlock', () => callback())
+  },
 }
