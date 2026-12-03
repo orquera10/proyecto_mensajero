@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Pin,
   PinOff,
+  X,
 } from 'lucide-react'
 import type { User, Sector, PresenceStatus } from '../types'
 import { apiService, sanitizeName, formatMessageTime, formatMessageSnippet } from '../services/apiService'
@@ -714,8 +715,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={viewMode === 'sectors' ? 'Buscar por usuario o sector...' : 'Buscar conversación o contacto...'}
-            className="w-full rounded-xl border border-slate-800 bg-slate-950/70 py-1.5 pr-4 pl-9 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
+            className="w-full rounded-xl border border-slate-800 bg-slate-950/70 py-1.5 pr-8 pl-9 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              title="Limpiar búsqueda"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white transition cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
 

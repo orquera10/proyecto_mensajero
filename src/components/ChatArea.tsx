@@ -528,6 +528,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       }
       setEditingMessage(null)
       setInputText('')
+      setIsEmojiPickerOpen(false)
       if (textareaRef.current) {
         textareaRef.current.style.height = 'auto'
       }
@@ -548,6 +549,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
     // Confirmación de seguridad previa a la emisión de difusión general
     if (isBroadcast) {
+      setIsEmojiPickerOpen(false)
       setBroadcastConfirm({
         isOpen: true,
         text: finalContent,
@@ -557,6 +559,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
 
     onSendMessage(finalContent)
     setInputText('')
+    setIsEmojiPickerOpen(false)
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto'
     }
@@ -570,6 +573,7 @@ export const ChatArea: React.FC<ChatAreaProps> = ({
       onSendMessage(text)
       setInputText('')
       setReplyingTo(null)
+      setIsEmojiPickerOpen(false)
       if (textareaRef.current) {
         textareaRef.current.style.height = 'auto'
       }
